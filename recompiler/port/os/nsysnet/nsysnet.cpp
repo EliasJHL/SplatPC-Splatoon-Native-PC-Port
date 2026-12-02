@@ -716,10 +716,25 @@ static void recvfrom_ex(CPUState* cpu) {
     if (int32_t(RET) >= 0 && extra && guest_buffer(cpu, extra, extra_len)) std::memset(MEM + extra, 0, extra_len);
 }
 
-// sendto_multi: not emulated; return 0
+// sendto_multi(fd, buf, len, flags, dests, count): PIA (02C49148) sends one packet to 1..32
+// 16-byte sockaddr_in at once and treats any result other than len as a failed send (02C4A120),
+// so returning 0 kept every 3+ player session from forming. Each destination goes through
+// sendto_ (same policy checks); len is returned once at least one send went out.
 static void sendto_multi(CPUState* cpu) {
-    (void)cpu;
-    RET = 0;
+    const uint32_t fd = ARG0, length = ARG2, dests = ARG4, count = ARG5;
+    if (count == 0 || count > 32) {
+        net_fail(cpu, kErrInvalid);
+        return;
+    }
+    bool sent = false;
+    for (uint32_t i = 0; i < count; ++i) {
+        ARG0 = fd; // RET shares r3 with the fd
+        ARG4 = dests + i * 16;
+        ARG5 = 16;
+        sendto_(cpu);
+        sent |= int32_t(RET) >= 0;
+    }
+    if (sent) RET = length; // otherwise RET and the error are the last sendto_ failure
 }
 
 // ---------------------------------------------------------------------------
