@@ -4,7 +4,11 @@
 // (singleton 101E5668, refresh 027A0A5C) calls GetFriendList, then
 // AccountId / ScreenName / Mii / Profile / ApprovalTime / Presence for the
 // whole list, and publishes its own state with UpdateGameMode (027A0C68).
-// It asks for a new refresh by itself (0279FE78), so no notification is sent.
+// Without nn::fp notifications its list stayed stale (players had to re-add a
+// friend to see them online), so fp_lab_poll (once a second from
+// ProcUIProcessMessages, on the game's thread) sends the handler set with
+// SetNotificationHandler a login, logoff or presence change for each friend
+// file that appeared, went away or changed.
 // All of these were empty PLT stubs: no friends.
 //
 // With RBREW_FRIENDS_DIR set (Launch-Duo.ps1) and online mode on, every game
@@ -20,6 +24,7 @@
 #include "stubs_addrs.h"
 #include "../nn_act/nn_act.h"
 #include "../../runtime/online_identity.h"
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -27,12 +32,15 @@
 #include <map>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
 namespace fs = std::filesystem;
 constexpr uint32_t kGameModeSize = 0x2C;
 constexpr uint32_t kPresenceSize = 0x34;
+// nn::fp notification types (Cemu nexFriends.h); the handler mask enables type N with bit 1 << N.
+constexpr uint32_t kFriendLogin = 4, kFriendLogoff = 5, kFriendPresenceChange = 6;
 
 struct Friend {
     uint32_t pid = 0;
@@ -42,6 +50,9 @@ struct Friend {
 
 fs::path s_dir;
 std::vector<uint8_t> s_mode(kGameModeSize, 0);
+uint32_t s_handler = 0, s_handler_mask = 0, s_handler_context = 0;
+std::map<uint32_t, std::vector<uint8_t>> s_notified; // pid -> GameMode the game was last told about
+std::chrono::steady_clock::time_point s_next_poll;
 
 bool guest_ok(const CPUState* cpu, uint32_t address, uint64_t length) {
     return address && uint64_t(address) + length <= cpu->guest_memory_size &&
@@ -165,7 +176,43 @@ void UpdateGameMode(CPUState* cpu) {
     }
     RET = 0;
 }
+// SetNotificationHandler(u32 mask, void (*handler)(NotificationType, u32 pid, void*), void* context)
+void SetNotificationHandler(CPUState* cpu) {
+    s_handler_mask = ARG0;
+    s_handler = ARG1;
+    s_handler_context = ARG2;
+    RET = 0;
+}
+void notify(CPUState* cpu, uint32_t type, uint32_t pid) {
+    if (!s_handler || !(s_handler_mask & (1u << type))) return;
+    CPUState call = *cpu;
+    call.r[1] = (cpu->r[1] - 0x40) & ~0xFu;   // frame below the caller's
+    rbrew_write32(MEM, call.r[1], cpu->r[1]); // back chain
+    call.r[3] = type;
+    call.r[4] = pid;
+    call.r[5] = s_handler_context;
+    rbrew_dispatch(&call, s_handler);
+}
 } // namespace
+
+void fp_lab_poll(CPUState* cpu) {
+    if (!s_handler || s_dir.empty()) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (now < s_next_poll) return;
+    s_next_poll = now + std::chrono::seconds(1);
+    std::map<uint32_t, std::vector<uint8_t>> online;
+    for (auto& [pid, f] : friends()) online[pid] = std::move(f.mode);
+    const auto previous = std::exchange(s_notified, online);
+    for (const auto& [pid, mode] : previous)
+        if (!online.count(pid)) notify(cpu, kFriendLogoff, pid);
+    for (const auto& [pid, mode] : online) {
+        const auto it = previous.find(pid);
+        if (it == previous.end())
+            notify(cpu, kFriendLogin, pid);
+        else if (it->second != mode)
+            notify(cpu, kFriendPresenceChange, pid);
+    }
+}
 
 void fp_lab_register(CPUState* cpu) {
     if (!rbrew_online::config().online) return;
@@ -183,5 +230,7 @@ void fp_lab_register(CPUState* cpu) {
     rbrew_register_func(cpu, ADDR_GetFriendApprovalTime__Q2_2nn2fpFPQ3_2nn2fp8DateTimePCUiUi, GetFriendApprovalTime);
     rbrew_register_func(cpu, ADDR_GetFriendPresence__Q2_2nn2fpFPQ3_2nn2fp14FriendPresencePCUiUi, GetFriendPresence);
     rbrew_register_func(cpu, ADDR_UpdateGameMode__Q2_2nn2fpFPCQ3_2nn2fp8GameModePCwUi, UpdateGameMode);
+    rbrew_register_func(cpu, ADDR_SetNotificationHandler__Q2_2nn2fpFUiPFQ3_2nn2fp16NotificationTypeUiPv_vPv,
+                        SetNotificationHandler);
     RBREW_LOG_INFO("fp_lab", "friends folder %s, pid %08x\n", s_dir.string().c_str(), rbrew_online::identity().pid);
 }

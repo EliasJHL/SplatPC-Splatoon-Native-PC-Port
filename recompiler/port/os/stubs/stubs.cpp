@@ -16,6 +16,7 @@
 void boss_local_register(CPUState* cpu);       // boss_local.cpp
 void acp_network_time_register(CPUState* cpu); // acp_network_time.cpp
 void fp_lab_register(CPUState* cpu);           // fp_lab.cpp
+void fp_lab_poll(CPUState* cpu);               // fp_lab.cpp
 constexpr uint32_t SAVE_OK = 0;
 
 static void SAVEInit(CPUState* cpu) {
@@ -233,6 +234,7 @@ static void ProcUIShutdown(CPUState* cpu) {
 }
 // ProcUIProcessMessages(blocking) → PROCUI_STATUS_IN_FOREGROUND (0)
 static void ProcUIProcessMessages(CPUState* cpu) {
+    fp_lab_poll(cpu); // friend notifications, from the game's main loop
     RET = 0;
 }
 // ProcUISubProcessMessages(blocking) → 0

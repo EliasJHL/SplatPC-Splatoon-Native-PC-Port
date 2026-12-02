@@ -25,6 +25,8 @@ namespace rbrew_native {
 namespace {
 
 constexpr auto kInterval = std::chrono::seconds(5);
+// The server takes 40 heartbeats a minute per player: one every 2 s leaves room for a retry after a 401.
+constexpr auto kHeartbeat = std::chrono::seconds(2);
 constexpr int kTimeoutMs = 6000;
 constexpr int64_t kMaxSavedTokenAgeSec = 11 * 3600; // server TOKEN_TTL is 12h
 
@@ -219,7 +221,7 @@ void relay_thread(RelayState* state, std::string register_url, std::string serve
                 RBREW_LOG_WARN("friends", "%s\n", shown.c_str());
         }
         std::unique_lock lock(state->mutex);
-        if (state->wake.wait_for(lock, kInterval, [state] { return state->stop; })) return;
+        if (state->wake.wait_for(lock, kHeartbeat, [state] { return state->stop; })) return;
     }
 }
 
