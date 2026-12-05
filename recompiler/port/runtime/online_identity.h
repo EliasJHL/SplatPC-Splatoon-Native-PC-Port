@@ -346,6 +346,9 @@ inline std::string resolve_dns_override(const Config& cfg) {
             if (nncs2.empty()) nncs2 = cfg.host;
         }
     }
+    // PIA tells nncs1 and nncs2 apart by address: with one IP for both, every NAT check fails and the
+    // game leaves the match. A single-IP server falls back on the public nncs2, an echo service.
+    if (nncs2 == nncs1 && !nncs1.starts_with("127.")) nncs2 = std::string(kPublicNncs2);
     return "nncs1.app.nintendowifi.net=" + nncs1 + ",nncs2.app.nintendowifi.net=" + nncs2;
 }
 inline std::filesystem::path friends_dir() {

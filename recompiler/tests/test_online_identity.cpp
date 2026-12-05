@@ -106,6 +106,10 @@ int main() {
         check(rbrew_online::resolve_dns_override(pub) ==
                   "nncs1.app.nintendowifi.net=173.249.46.125,nncs2.app.nintendowifi.net=13.140.129.165",
               "public server default NNCS override");
+        rbrew_online::Config single_ip{true, "51.195.223.198", 60000};
+        check(rbrew_online::resolve_dns_override(single_ip) ==
+                  "nncs1.app.nintendowifi.net=51.195.223.198,nncs2.app.nintendowifi.net=13.140.129.165",
+              "a single-IP server gets the public nncs2");
         check(rbrew_online::resolve_register_url(pub) == "https://splatoonline.duckdns.org/register",
               "public server default register URL");
 

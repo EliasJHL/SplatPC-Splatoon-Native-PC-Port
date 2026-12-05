@@ -4,7 +4,7 @@ The community server lives in its own repository: [SplatPc-Server](https://githu
 
 ## Steps
 
-1. **Get the server:** clone [https://github.com/lgicbd/SplatPc-Server.git](https://github.com/lgicbd/SplatPc-Server.git) on a Windows or Linux machine with Python 3.12 and a public IP (the NAT test needs **two different public IPs**; otherwise set `"natcheck": false`, though the game may leave the session).
+1. **Get the server:** clone [https://github.com/lgicbd/SplatPc-Server.git](https://github.com/lgicbd/SplatPc-Server.git) on a Windows or Linux machine with Python 3.12 and a public IP (the NAT test needs **two different public IPs**; with only one, use `"natcheck_addresses": ["<your IP>", "13.140.129.165"]` and give players `nncs2=13.140.129.165`, the public nncs2: the game picks it on its own when nncs1 and nncs2 are equal).
 2. **Install & configure:** follow the server repository's setup instructions (`requirements.txt`, `server.example.json` copied to `server.json`):
    ```json
    {
@@ -25,8 +25,12 @@ The community server lives in its own repository: [SplatPc-Server](https://githu
    ```
    your-domain.example {
        @ok path /register /health /social/*
-       reverse_proxy @ok 127.0.0.1:60002
-       respond 404
+       handle @ok {
+           reverse_proxy 127.0.0.1:60002
+       }
+       handle {
+           respond 404
+       }
    }
    ```
    `/social/*` serves the friends feature (unique pseudos, who is online): small JSON requests, nothing else to configure.
